@@ -289,6 +289,7 @@ const PARAMS = [
   { key: 'wear', label: 'Износ плёнки' },
   { key: 'scan', label: 'Строки' },
   { key: 'curve', label: 'Кривизна' },
+  { key: 'hiss', label: 'Шипение (звук)' },
 ];
 
 const PRESETS = {
@@ -299,11 +300,12 @@ const PRESETS = {
 
 const STORE_KEY = 'vhs-screen-settings';
 const settings = Object.assign(
-  { ...PRESETS['Прокат-94'], aspect: '4:3', osd: true, hiss: false, crop: [0, 0, 1, 1] },
+  { ...PRESETS['Прокат-94'], aspect: '4:3', osd: true, hiss: 0, crop: [0, 0, 1, 1] },
   JSON.parse(localStorage.getItem(STORE_KEY) || '{}')
 );
 const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(settings));
 // v2: размытие стало мягче, старое сохранённое «мыло» переносим на новую шкалу
+if (typeof settings.hiss !== 'number') settings.hiss = settings.hiss ? 0.3 : 0;
 if ((settings.v || 1) < 2) {
   settings.blur = Math.min(settings.blur, PRESETS['Прокат-94'].blur);
   settings.v = 2;
@@ -479,6 +481,7 @@ function render(now) {
   drawOsdTexture();
   gl.uniform1f(U.uOsdOn, settings.osd ? 1 : 0);
   updateControls(st);
+  updateHiss(source ? st : null);
   requestAnimationFrame(render);
 }
 
@@ -537,24 +540,46 @@ function updateOsd(now) {
 /* ---------------- шипение ---------------- */
 
 let audioCtx = null, hissGain = null;
-function setHiss(on) {
-  if (on && !audioCtx) {
-    audioCtx = new AudioContext();
-    const len = audioCtx.sampleRate * 2;
-    const b = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
-    const d = b.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    const src = audioCtx.createBufferSource();
-    src.buffer = b; src.loop = true;
-    const hp = audioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500;
-    const lp = audioCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 9000;
-    hissGain = audioCtx.createGain(); hissGain.gain.value = 0;
-    src.connect(hp).connect(lp).connect(hissGain).connect(audioCtx.destination);
-    src.start();
+
+// Звук создаётся только после действия пользователя: так требуют браузеры
+function ensureHiss() {
+  if (audioCtx) {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return;
   }
-  if (hissGain) hissGain.gain.setTargetAtTime(on ? 0.012 + 0.02 * settings.noise : 0, audioCtx.currentTime, 0.1);
-  if (on && audioCtx.state === 'suspended') audioCtx.resume();
+  audioCtx = new AudioContext();
+  const len = audioCtx.sampleRate * 3;
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf; src.loop = true;
+  // плёночное шипение: высокие частоты, но без резкого верха
+  const hp = audioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+  const lp = audioCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 9500;
+  const peak = audioCtx.createBiquadFilter(); peak.type = 'peaking'; peak.frequency.value = 5000; peak.gain.value = 4;
+  hissGain = audioCtx.createGain(); hissGain.gain.value = 0;
+  src.connect(hp).connect(lp).connect(peak).connect(hissGain).connect(audioCtx.destination);
+  src.start();
 }
+
+// Громкость шипения каждый кадр: плавает, усиливается на глюках, молчит на паузе
+let hissDrift = 1;
+function updateHiss(st) {
+  if (!hissGain) return;
+  const level = settings.hiss;
+  if (level <= 0) { hissGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05); return; }
+  hissDrift += (0.85 + Math.random() * 0.3 - hissDrift) * 0.02;
+  const paused = st && st.paused;                    // видик глушит звук на паузе
+  const base = 0.07 * Math.pow(level, 1.6);
+  const target = paused ? base * 0.15 : base * hissDrift * (1 + Math.min(glitch, 1.5) * 1.6);
+  hissGain.gain.setTargetAtTime(target, audioCtx.currentTime, 0.05);
+}
+
+// если шипение было включено в прошлый раз, оно заведётся с первого клика или клавиши
+const wakeHiss = () => { if (settings.hiss > 0) ensureHiss(); };
+addEventListener('pointerdown', wakeHiss, { once: true });
+addEventListener('keydown', wakeHiss, { once: true });
 
 /* ---------------- кадрирование ---------------- */
 
@@ -623,7 +648,7 @@ for (const p of PARAMS) {
   input.addEventListener('input', () => {
     settings[p.key] = +input.value;
     v.textContent = Math.round(input.value * 100);
-    if (p.key === 'noise' && settings.hiss) setHiss(true);
+    if (p.key === 'hiss') ensureHiss();
     save();
   });
   sliderInputs[p.key] = { input, v };
@@ -654,12 +679,10 @@ const aspectSel = $('#aspect');
 aspectSel.value = settings.aspect;
 aspectSel.onchange = () => { settings.aspect = aspectSel.value; save(); };
 
-const chkOsd = $('#chk-osd'), chkHiss = $('#chk-hiss');
+const chkOsd = $('#chk-osd');
 chkOsd.checked = settings.osd;
 document.body.classList.toggle('no-osd', !settings.osd);
 chkOsd.onchange = () => { settings.osd = chkOsd.checked; document.body.classList.toggle('no-osd', !settings.osd); save(); };
-chkHiss.checked = false; // аудио можно запустить только после клика
-chkHiss.onchange = () => { settings.hiss = chkHiss.checked; setHiss(settings.hiss); save(); };
 
 $('#panel-toggle').onclick = () => document.body.classList.remove('panel-hidden');
 $('#btn-hide').onclick = () => document.body.classList.add('panel-hidden');
