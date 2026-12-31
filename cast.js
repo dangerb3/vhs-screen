@@ -51,9 +51,12 @@ function castPageIsPublic() {
   return /^https?:$/.test(location.protocol) && !local;
 }
 
+// адрес выложенного сайта: им открываются ссылки для планшета из Electron и с localhost
+const DEFAULT_CAST_BASE = 'https://vhs-screen.vercel.app/';
+
 function castBaseUrl() {
   if (castPageIsPublic()) return location.origin + location.pathname;
-  return settings.castBase || '';
+  return settings.castBase || DEFAULT_CAST_BASE;
 }
 
 function castLink() {
@@ -183,7 +186,7 @@ function castRenderModal() {
   const link = cast.code ? castLink() : '';
   $('#cast-code').textContent = cast.code ? cast.code.replace(/(...)(...)/, '$1 $2') : '……';
   $('#cast-base-row').hidden = castPageIsPublic();
-  $('#cast-base').value = settings.castBase || '';
+  $('#cast-base').value = castBaseUrl();
   const qrBox = $('#cast-qr');
   if (link && typeof qrcode === 'function') {
     const qr = qrcode(0, 'M');
