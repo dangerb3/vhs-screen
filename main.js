@@ -398,6 +398,61 @@ function openFile(file) {
   startVideo('file');
 }
 
+/* ---------------- звуковые дорожки ---------------- */
+
+const audioSel = $('#audio-track');
+
+function audioList() {
+  const at = video.audioTracks;
+  return at && (source === 'file' || source === 'url') ? Array.from({ length: at.length }, (_, i) => at[i]) : [];
+}
+
+function audioName(t, i) {
+  const lang = t.language && t.language !== 'und' ? t.language.toUpperCase() : '';
+  const label = t.label && t.label !== lang ? t.label : '';
+  return [String(i + 1), lang, label].filter(Boolean).join(' · ');
+}
+
+function refreshAudioTracks() {
+  const list = audioList();
+  $('#audio-row').hidden = list.length < 2;
+  audioSel.innerHTML = '';
+  list.forEach((t, i) => {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = audioName(t, i); o.selected = t.enabled;
+    audioSel.appendChild(o);
+  });
+}
+
+function setAudioTrack(i) {
+  const list = audioList();
+  if (list.length < 2) return false;
+  i = ((i % list.length) + list.length) % list.length;
+  list.forEach((t, j) => { t.enabled = j === i; });
+  audioSel.value = i;
+  osdFlash('AUDIO ' + audioName(list[i], i).toUpperCase(), 2000);
+  return true;
+}
+
+function cycleAudioTrack() {
+  const list = audioList();
+  if (list.length < 2) {
+    if (!video.audioTracks && (source === 'file' || source === 'url'))
+      toast('Этот браузер не умеет переключать звуковые дорожки. Работает в приложении (Electron) и Safari');
+    else toast('В этом видео одна звуковая дорожка');
+    return;
+  }
+  setAudioTrack(list.findIndex((t) => t.enabled) + 1);
+}
+
+audioSel.onchange = () => setAudioTrack(Number(audioSel.value));
+video.addEventListener('loadedmetadata', refreshAudioTracks);
+video.addEventListener('emptied', refreshAudioTracks);
+if (video.audioTracks) {
+  video.audioTracks.addEventListener('addtrack', refreshAudioTracks);
+  video.audioTracks.addEventListener('removetrack', refreshAudioTracks);
+}
+
 function openUrl(url) {
   if (!url) return;
   stopSource(true);
@@ -745,6 +800,8 @@ addEventListener('keydown', (e) => {
     seekBy(e.key === 'ArrowRight' ? 10 : -10);
   } else if (k === 'm' || k === 'ь') {
     toggleMute();
+  } else if (k === 'a' || k === 'ф') {
+    cycleAudioTrack();
   } else if (e.key === '-' || e.key === '_') {
     changeVolume(-0.1);
   } else if (e.key === '=' || e.key === '+') {

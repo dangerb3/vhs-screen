@@ -8,6 +8,8 @@ const isWayland = process.platform === 'linux' &&
   (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY);
 
 app.setName('vhs-screen');
+// video.audioTracks: выбор звуковой дорожки в файлах с несколькими дорожками
+app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks');
 if (process.platform === 'linux') app.setDesktopName('vhs-screen.desktop');
 
 // Сайты охотнее работают с обычным Chrome UA, без токена Electron

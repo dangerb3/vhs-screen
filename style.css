@@ -49,6 +49,8 @@ section { border-top: 1px solid #24242c; padding: 12px 0 6px; }
 h3 { margin: 0 0 8px; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: #8a8a99; }
 .row { display: flex; gap: 6px; margin-bottom: 8px; }
 .row > * { flex: 1; }
+#audio-row { align-items: center; }
+#audio-row > label { flex: 0 0 auto; }
 
 button, .btn, select, input[type=url] { font: inherit; color: #eee; background: #1f1f27; border: 1px solid #34343f;
   border-radius: 6px; padding: 7px 9px; cursor: pointer; text-align: center; }

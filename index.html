@@ -55,8 +55,12 @@
       <p id="no-capture" class="muted" hidden>На этом устройстве браузер не умеет захватывать экран. Открой видеофайл или прямую ссылку.</p>
       <div class="row">
         <label class="btn" for="file-input">📼 Открыть файл</label>
-        <input id="file-input" type="file" accept="video/*" hidden />
+        <input id="file-input" type="file" accept="video/*,.mkv,.mp4,.webm,.mov,.m4v" hidden />
         <button id="btn-stop">⏏ Извлечь</button>
+      </div>
+      <div class="row" id="audio-row" hidden>
+        <label for="audio-track" class="muted">🎧 Звук</label>
+        <select id="audio-track" title="Звуковая дорожка (A)"></select>
       </div>
       <div class="row">
         <input id="url-input" type="url" placeholder="Прямая ссылка на .mp4 / .webm" />
@@ -112,7 +116,7 @@
       <h3>Клавиши</h3>
       <p><b>F</b> полный экран · <b>H</b> скрыть панель<br />
       <b>Пробел</b> пауза · <b>← →</b> перемотка<br />
-      <b>M</b> звук · <b>− +</b> громкость<br />
+      <b>M</b> звук · <b>− +</b> громкость · <b>A</b> звуковая дорожка<br />
       <b>↑ ↓</b> трекинг · <b>C</b> кадрировать<span class="electron-only"><br /><b>B</b> браузер · <b>Ctrl+Q</b> выход</span></p>
       <p class="muted">Совет: при захвате вкладки разверни плеер там на весь экран — Chrome растянет его только внутри захвата, а твой экран останется свободен.
       Netflix и другие сайты с DRM при захвате отдают чёрный кадр, тут ничего не поделать.</p>
