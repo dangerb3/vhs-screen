@@ -104,7 +104,7 @@ void main(){
     vec2 suv = vec2(uv.x + jit, uv.y);
 
     // яркость: узкое размытие
-    float bw = (.35 + uBlur * 2.4) / 360.;
+    float bw = (.15 + uBlur * 1.4) / 480.;
     float y = 0., ws = 0.;
     for (int i = -3; i <= 3; i++) {
       float fi = float(i);
@@ -117,10 +117,10 @@ void main(){
     // ореолы на контрастных краях (luma peaking)
     float yl = toYIQ(samp(suv - vec2(bw * 5., 0.))).x;
     float yr = toYIQ(samp(suv + vec2(bw * 5., 0.))).x;
-    y += (y - .5 * (yl + yr)) * .6 * uBlur;
+    y += (y - .5 * (yl + yr)) * .45 * uBlur;
 
     // цвет: широкое размытие и сдвиг вправо
-    float cw = (1. + uBlur * 3.5) / 110.;
+    float cw = (.7 + uBlur * 2.6) / 140.;
     float shift = .007 * uChroma;
     vec2 iq = vec2(0.); ws = 0.;
     for (int i = -4; i <= 4; i++) {
@@ -224,9 +224,9 @@ const PARAMS = [
 ];
 
 const PRESETS = {
-  'Новая кассета': { noise: .25, track: .1, chroma: .35, blur: .4, jitter: .25, wear: .1, scan: .45, curve: .5 },
-  'Прокат-94': { noise: .5, track: .4, chroma: .55, blur: .55, jitter: .45, wear: .4, scan: .5, curve: .55 },
-  'Пятая перезапись': { noise: .85, track: .8, chroma: .85, blur: .85, jitter: .75, wear: .85, scan: .55, curve: .6 },
+  'Новая кассета': { noise: .25, track: .1, chroma: .35, blur: .2, jitter: .25, wear: .1, scan: .45, curve: .5 },
+  'Прокат-94': { noise: .5, track: .4, chroma: .55, blur: .35, jitter: .45, wear: .4, scan: .5, curve: .55 },
+  'Пятая перезапись': { noise: .85, track: .8, chroma: .85, blur: .7, jitter: .75, wear: .85, scan: .55, curve: .6 },
 };
 
 const STORE_KEY = 'vhs-screen-settings';
@@ -235,6 +235,12 @@ const settings = Object.assign(
   JSON.parse(localStorage.getItem(STORE_KEY) || '{}')
 );
 const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(settings));
+// v2: размытие стало мягче, старое сохранённое «мыло» переносим на новую шкалу
+if ((settings.v || 1) < 2) {
+  settings.blur = Math.min(settings.blur, PRESETS['Прокат-94'].blur);
+  settings.v = 2;
+  save();
+}
 
 /* ---------------- источник видео ---------------- */
 
@@ -603,7 +609,16 @@ addEventListener('drop', (e) => {
 
 /* ---------------- клавиатура ---------------- */
 
+// кнопки не держат фокус: иначе пробел нажимает последнюю кликнутую кнопку ещё раз
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button, label.btn');
+  if (b) b.blur();
+});
+const isSpaceOnControl = (e) => e.key === ' ' && e.target.matches?.('button, select, input[type=checkbox], input[type=range], label');
+addEventListener('keyup', (e) => { if (isSpaceOnControl(e)) e.preventDefault(); }, true);
+
 addEventListener('keydown', (e) => {
+  if (isSpaceOnControl(e)) { e.preventDefault(); e.target.blur(); }
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
   const k = e.key.toLowerCase();
   if (k === 'f' || k === 'а') {
@@ -705,7 +720,15 @@ async function media(cmd, arg) {
 
 function togglePlay() {
   const st = mediaState();
-  if (!st) return;
+  if (!st) {
+    if (source === 'capture') {
+      osdFlash('NO CONTROL', 1500);
+      toast(window.vhs
+        ? 'Этим окном отсюда не управлять. Пауза работает, если смотришь через встроенный браузер'
+        : 'При захвате вкладки пауза ставится в самой вкладке с фильмом: страница не может управлять чужой вкладкой');
+    }
+    return;
+  }
   if (st.paused) { osdFlash('PLAY ▶'); glitch = Math.max(glitch, 0.5); }
   else osdUntil = 0;
   media('toggle');
