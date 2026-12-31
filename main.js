@@ -789,12 +789,12 @@ function drawRect(a, b) {
 
 /* ---------------- UI ---------------- */
 
-function toast(msg) {
+function toast(msg, ms = 4500) {
   const el = $('#toast');
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => el.classList.remove('show'), 4500);
+  toast.t = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 const sliderInputs = {};

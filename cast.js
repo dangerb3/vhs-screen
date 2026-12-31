@@ -109,6 +109,10 @@ function castStart() {
 
   cast.peer.on('open', () => { castStatus('Жду устройство…'); castRenderModal(); });
   cast.peer.on('connection', (conn) => {
+    castStatus('Устройство подключается…');
+    castWatchIce(conn.peerConnection, (st) => castStatus(st === 'failed'
+      ? 'Не удалось соединиться с устройством: нет прямой связи по сети (VPN? разные сети Wi-Fi?)'
+      : 'Связь с устройством: ' + st));
     conn.on('open', () => {
       cast.viewers.set(conn.peer, { conn, call: null });
       castCallViewer(conn.peer);
@@ -134,6 +138,16 @@ function castStart() {
     } else console.warn('cast', e);
   });
   cast.peer.on('disconnected', () => { if (cast.peer && !cast.peer.destroyed) cast.peer.reconnect(); });
+}
+
+// состояние ICE: на какой стадии застряло соединение
+function castWatchIce(pc, report) {
+  if (!pc) return;
+  pc.addEventListener('iceconnectionstatechange', () => {
+    const st = pc.iceConnectionState;
+    console.info('cast ice', st);
+    if (st === 'failed' || st === 'checking') report(st);
+  });
 }
 
 function castCallViewer(peerId) {
@@ -263,10 +277,24 @@ function castJoin(code) {
 
   const peer = new PeerCtor({ debug: 1 });
   cast.viewerPeer = peer;
+  const fail = (msg) => {
+    if (cast.viewerPeer !== peer) return;
+    castLeave(true);
+    toast(msg, 12000);
+    castShowJoin(code);
+  };
+  const brokerTimer = setTimeout(() => fail('Нет связи с брокером PeerJS (0.peerjs.com). Проверь интернет на планшете'), 12000);
   peer.on('open', () => {
+    clearTimeout(brokerTimer);
+    toast('Нашёл брокер, соединяюсь с компьютером…', 15000);
     const conn = peer.connect(ID_PREFIX + code, { reliable: true });
     cast.hostConn = conn;
-    conn.on('open', () => toast('Подключено, жду картинку…'));
+    const connTimer = setTimeout(() => fail('Компьютер не отвечает. Планшет и компьютер должны быть в одной сети Wi-Fi; VPN на любом из них может мешать'), 20000);
+    castWatchIce(conn.peerConnection, (st) => {
+      if (st === 'checking') toast('Ищу путь до компьютера по сети…', 15000);
+      else fail('Нет прямой связи с компьютером по сети. Проверь, что оба в одной сети Wi-Fi, и попробуй выключить VPN');
+    });
+    conn.on('open', () => { clearTimeout(connTimer); toast('Подключено, жду картинку…'); });
     conn.on('data', (msg) => {
       if (!msg) return;
       if (msg.type === 'state') cast.remoteState = msg.state;
@@ -285,6 +313,8 @@ function castJoin(code) {
     call.on('stream', (s) => { if (s !== stream) useStream(s, 'remote', false); });
   });
   peer.on('error', (e) => {
+    clearTimeout(brokerTimer);
+    if (cast.viewerPeer !== peer) return;
     if (e.type === 'peer-unavailable') toast('Трансляция ' + code + ' не найдена. Проверь код');
     else if (e.type === 'network' || e.type === 'server-error') toast('Нет связи с брокером PeerJS');
     else console.warn('cast', e);
