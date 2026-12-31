@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('vhs', {
   info: () => ipcRenderer.invoke('info'),
@@ -14,4 +14,6 @@ contextBridge.exposeInMainWorld('vhs', {
   mediaCommand: (cmd, arg) => ipcRenderer.invoke('media-command', cmd, arg),
   toggleFullscreen: () => ipcRenderer.send('toggle-fullscreen'),
   quit: () => ipcRenderer.send('quit'),
+  filePath: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
+  probeAudio: (file) => ipcRenderer.invoke('probe-audio', file),
 });

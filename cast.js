@@ -37,6 +37,8 @@ function castCode() {
 function castOutStream() {
   if (source === 'capture' && stream) return stream;
   if (isLocal()) {
+    const ext = window.extOutStream?.();
+    if (ext) return ext;
     const cap = video.captureStream || video.mozCaptureStream;
     if (cap) return cap.call(video);
   }

@@ -1,7 +1,8 @@
 'use strict';
 
-const { app, BrowserWindow, session, desktopCapturer, ipcMain } = require('electron');
+const { app, BrowserWindow, session, desktopCapturer, ipcMain, protocol } = require('electron');
 const path = require('path');
+const { spawn, execFile } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const isWayland = process.platform === 'linux' &&
@@ -11,6 +12,12 @@ app.setName('vhs-screen');
 // video.audioTracks: выбор звуковой дорожки в файлах с несколькими дорожками
 app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks');
 if (process.platform === 'linux') app.setDesktopName('vhs-screen.desktop');
+
+// vhsaudio://: звуковая дорожка файла, перекодированная ffmpeg на лету
+protocol.registerSchemesAsPrivileged([{
+  scheme: 'vhsaudio',
+  privileges: { standard: true, secure: true, stream: true, corsEnabled: true, supportFetchAPI: true },
+}]);
 
 // Сайты охотнее работают с обычным Chrome UA, без токена Electron
 app.userAgentFallback = app.userAgentFallback.replace(/\s?(Electron|vhs-screen)\/\S+/g, '');
@@ -198,7 +205,64 @@ app.on('web-contents-created', (_e, contents) => {
   }
 });
 
+/* ---------------- звуковые дорожки через ffmpeg ----------------
+   Chromium не играет AC3, DTS, TrueHD и т. п., а в фильмах .mkv они почти всегда.
+   ffprobe перечисляет дорожки, ffmpeg отдаёт выбранную в Opus с нужной секунды. */
+
+const probedFiles = new Set(); // отдаём только файлы, которые открыл сам пользователь
+const audioProcs = new Set();
+
+ipcMain.handle('probe-audio', (_e, file) => new Promise((resolve) => {
+  if (typeof file !== 'string' || !file) return resolve({ error: 'nopath' });
+  execFile('ffprobe', ['-v', 'error', '-select_streams', 'a',
+    '-show_entries', 'stream=index,codec_name,channels:stream_tags=language,title:stream_disposition=default',
+    '-of', 'json', file], { maxBuffer: 4 << 20 }, (err, out) => {
+    if (err) return resolve({ error: err.code === 'ENOENT' ? 'noffmpeg' : 'probe' });
+    try {
+      const tracks = (JSON.parse(out).streams || []).map((s) => ({
+        index: s.index, codec: s.codec_name || '', channels: s.channels || 0,
+        lang: s.tags?.language || '', title: s.tags?.title || '', def: !!s.disposition?.default,
+      }));
+      probedFiles.add(file);
+      resolve({ tracks });
+    } catch { resolve({ error: 'probe' }); }
+  });
+}));
+
+function audioResponse(req) {
+  const u = new URL(req.url);
+  const file = u.searchParams.get('p') || '';
+  const index = parseInt(u.searchParams.get('i'), 10);
+  const t = Math.max(0, parseFloat(u.searchParams.get('t')) || 0);
+  if (!probedFiles.has(file) || !(index >= 0)) return new Response('forbidden', { status: 403 });
+
+  const proc = spawn('ffmpeg', ['-v', 'error', '-nostdin', '-ss', t.toFixed(3), '-i', file,
+    '-map', '0:' + index, '-vn', '-sn', '-dn', '-ac', '2', '-c:a', 'libopus', '-b:a', '160k',
+    '-f', 'webm', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  audioProcs.add(proc);
+  const done = () => { audioProcs.delete(proc); if (proc.exitCode === null) proc.kill('SIGKILL'); };
+  proc.on('exit', () => audioProcs.delete(proc));
+
+  // с обратным давлением: ffmpeg быстрее реального времени, не копим весь фильм в памяти
+  const body = new ReadableStream({
+    start(c) {
+      proc.stdout.on('data', (d) => {
+        try { c.enqueue(new Uint8Array(d)); } catch { return done(); }
+        if (c.desiredSize <= 0) proc.stdout.pause();
+      });
+      proc.stdout.on('end', () => { try { c.close(); } catch {} });
+      proc.on('error', (e) => { try { c.error(e); } catch {} });
+    },
+    pull() { proc.stdout.resume(); },
+    cancel: done,
+  }, { highWaterMark: 1 << 20, size: (ch) => ch.byteLength });
+  return new Response(body, { headers: { 'Content-Type': 'audio/webm', 'Access-Control-Allow-Origin': '*' } });
+}
+
+app.on('will-quit', () => { for (const p of audioProcs) p.kill('SIGKILL'); });
+
 app.whenReady().then(() => {
+  protocol.handle('vhsaudio', audioResponse);
   setupDisplayMedia();
   createMain();
 });

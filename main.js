@@ -328,6 +328,7 @@ let capturingBrowser = false; // захвачен встроенный брау�
 function stopSource(silent) {
   if (stream) stream.getTracks().forEach((t) => t.stop());
   stream = null;
+  extStop();
   capturingBrowser = false;
   remoteState = null;
   video.pause();
@@ -388,61 +389,81 @@ async function captureTab() {
   }
 }
 
-function openFile(file) {
+async function openFile(file) {
   if (!file) return;
   stopSource(true);
+  await extSetup(file).catch(() => false);
   video.crossOrigin = null;
   video.muted = false;
   video.volume = settings.volume ?? 1;
   video.src = URL.createObjectURL(file);
-  startVideo('file');
+  await startVideo('file');
+  if (ext) extRestart(0);
 }
 
-/* ---------------- звуковые дорожки ---------------- */
+/* ---------------- звуковые дорожки ----------------
+   Два пути. Если все дорожки файла браузер играет сам, переключаем video.audioTracks.
+   Если есть AC3, DTS и прочее, что Chromium не умеет (в .mkv почти всегда), то в Electron
+   звук идёт отдельно: ffmpeg перекодирует выбранную дорожку на лету (vhsaudio://),
+   а <audio> держится в такт с видео. */
 
 const audioSel = $('#audio-track');
+const PLAYABLE = /^(aac|mp3|opus|vorbis|flac|pcm_\w+)$/;
+let ext = null; // { path, tracks, cur, audio, base, gated, aligning }
 
-function audioList() {
+function nativeTracks() {
   const at = video.audioTracks;
-  return at && (source === 'file' || source === 'url') ? Array.from({ length: at.length }, (_, i) => at[i]) : [];
+  return at && isLocal() ? Array.from({ length: at.length }, (_, i) => at[i]) : [];
 }
 
-function audioName(t, i) {
-  const lang = t.language && t.language !== 'und' ? t.language.toUpperCase() : '';
-  const label = t.label && t.label !== lang ? t.label : '';
-  return [String(i + 1), lang, label].filter(Boolean).join(' · ');
+function trackName(lang, title, i) {
+  lang = lang && lang !== 'und' ? lang.toUpperCase() : '';
+  // «AC3 5.1 @ 384 kbps - Многоголосый закадровый» → «Многоголосый закадровый»
+  title = (title || '').replace(/^[\w.\s]+@\s*[\d.]+\s*kbps\s*[-–:]?\s*/i, '').trim();
+  if (title.toUpperCase() === lang) title = '';
+  return [String(i + 1), lang, title].filter(Boolean).join(' · ');
+}
+
+function trackChoices() {
+  if (ext) return ext.tracks.map((t, i) => ({
+    name: trackName(t.lang, t.title || (t.codec.toUpperCase() + (t.channels ? ' ' + t.channels + 'ch' : '')), i),
+    on: i === ext.cur }));
+  return nativeTracks().map((t, i) => ({ name: trackName(t.language, t.label, i), on: t.enabled }));
 }
 
 function refreshAudioTracks() {
-  const list = audioList();
+  if (ext) for (const t of nativeTracks()) t.enabled = false; // свой звук видео глушим
+  const list = trackChoices();
   $('#audio-row').hidden = list.length < 2;
   audioSel.innerHTML = '';
   list.forEach((t, i) => {
     const o = document.createElement('option');
-    o.value = i; o.textContent = audioName(t, i); o.selected = t.enabled;
+    o.value = i; o.textContent = t.name; o.selected = t.on;
     audioSel.appendChild(o);
   });
 }
 
 function setAudioTrack(i) {
-  const list = audioList();
+  const list = trackChoices();
   if (list.length < 2) return false;
   i = ((i % list.length) + list.length) % list.length;
-  list.forEach((t, j) => { t.enabled = j === i; });
+  if (ext) { ext.cur = i; extRestart(video.currentTime); }
+  else nativeTracks().forEach((t, j) => { t.enabled = j === i; });
   audioSel.value = i;
-  osdFlash('AUDIO ' + audioName(list[i], i).toUpperCase(), 2000);
+  const name = list[i].name.toUpperCase();
+  osdFlash('AUDIO ' + (name.length > 30 ? name.slice(0, 29) + '…' : name), 2000);
   return true;
 }
 
 function cycleAudioTrack() {
-  const list = audioList();
+  const list = trackChoices();
   if (list.length < 2) {
-    if (!video.audioTracks && (source === 'file' || source === 'url'))
-      toast('Этот браузер не умеет переключать звуковые дорожки. Работает в приложении (Electron) и Safari');
+    if (!isLocal()) return;
+    if (!video.audioTracks) toast('Этот браузер не умеет переключать звуковые дорожки. Работает в приложении (Electron) и Safari');
     else toast('В этом видео одна звуковая дорожка');
     return;
   }
-  setAudioTrack(list.findIndex((t) => t.enabled) + 1);
+  setAudioTrack(list.findIndex((t) => t.on) + 1);
 }
 
 audioSel.onchange = () => setAudioTrack(Number(audioSel.value));
@@ -452,6 +473,92 @@ if (video.audioTracks) {
   video.audioTracks.addEventListener('addtrack', refreshAudioTracks);
   video.audioTracks.addEventListener('removetrack', refreshAudioTracks);
 }
+
+// открыть внешний звук для файла (только Electron): true, если он нужен и включён
+async function extSetup(file) {
+  if (!window.vhs?.probeAudio) return false;
+  const path = window.vhs.filePath(file);
+  if (!path) return false;
+  const info = await window.vhs.probeAudio(path);
+  if (info.error === 'noffmpeg') {
+    toast('Для звука AC3/DTS нужен ffmpeg: sudo dnf install ffmpeg');
+    return false;
+  }
+  const tracks = info.tracks || [];
+  if (!tracks.length || tracks.every((t) => PLAYABLE.test(t.codec))) return false;
+
+  const audio = new Audio();
+  audio.crossOrigin = 'anonymous'; // иначе captureStream для трансляции запрещён
+  audio.preload = 'auto';
+  const def = tracks.findIndex((t) => t.def);
+  ext = { path, tracks, cur: def < 0 ? 0 : def, audio, base: 0, gated: false, aligning: false };
+  audio.onerror = () => { if (ext?.audio === audio) toast('ffmpeg не смог отдать звук этой дорожки'); };
+  return true;
+}
+
+function extLoad(t) {
+  const tr = ext.tracks[ext.cur];
+  ext.base = t;
+  ext.audio.src = 'vhsaudio://track/?p=' + encodeURIComponent(ext.path) + '&i=' + tr.index + '&t=' + t.toFixed(3);
+  ext.audio.load();
+}
+
+// звук с новой секунды; видео ждёт, пока звук будет готов
+function extRestart(t) {
+  if (!video.paused) { ext.gated = true; video.pause(); }
+  extLoad(t);
+}
+
+function extStop() {
+  if (!ext) return;
+  ext.audio.pause();
+  ext.audio.removeAttribute('src');
+  ext.audio.load();
+  ext = null;
+}
+
+function extSync() {
+  if (!ext || !isLocal()) return;
+  const a = ext.audio;
+  a.volume = video.volume;
+  a.muted = video.muted;
+  if (ext.aligning) return;
+  if (ext.gated) {
+    if (a.readyState < 3) return; // HAVE_FUTURE_DATA: звук ещё не набрал буфер
+    ext.gated = false;
+    const t = ext.base + a.currentTime;
+    if (Math.abs(video.currentTime - t) > 0.05) { ext.aligning = true; video.currentTime = t; }
+    else { video.play().catch(() => {}); a.play().catch(() => {}); }
+    return;
+  }
+  if (video.paused || video.ended) { if (!a.paused) a.pause(); a.playbackRate = 1; return; }
+  if (a.readyState < 3) { ext.gated = true; video.pause(); return; } // звук не успевает: ждём
+  if (a.paused) a.play().catch(() => {});
+  // мелкий разбег подтягиваем скоростью звука, крупный перезапуском
+  const diff = ext.base + a.currentTime - video.currentTime;
+  if (Math.abs(diff) > 0.8) extRestart(video.currentTime);
+  else a.playbackRate = Math.abs(diff) > 0.04 ? 1 - Math.sign(diff) * 0.03 : 1;
+}
+setInterval(extSync, 100);
+
+video.addEventListener('seeking', () => {
+  if (!ext || ext.aligning) return;
+  extRestart(video.currentTime);
+});
+video.addEventListener('seeked', () => {
+  if (!ext || !ext.aligning) return;
+  ext.aligning = false;
+  video.play().catch(() => {});
+  ext.audio.play().catch(() => {});
+});
+
+// дорожка для трансляции: картинка из видео, звук из внешнего <audio>
+window.extOutStream = function () {
+  if (!ext) return null;
+  const vs = video.captureStream();
+  const as = ext.audio.captureStream();
+  return new MediaStream([...vs.getVideoTracks(), ...as.getAudioTracks()]);
+};
 
 function openUrl(url) {
   if (!url) return;
@@ -853,7 +960,7 @@ const isViewer = () => source === 'remote'; // смотрим трансляци
 
 function mediaState() {
   if (isLocal()) {
-    return { paused: video.paused, ended: video.ended, time: video.currentTime,
+    return { paused: video.paused && !(ext && (ext.gated || ext.aligning)), ended: video.ended, time: video.currentTime,
       duration: isFinite(video.duration) ? video.duration : 0, volume: video.volume, muted: video.muted };
   }
   if (isRemote()) return remoteState;
@@ -869,7 +976,10 @@ function mediaState() {
 
 async function media(cmd, arg) {
   if (isLocal()) {
-    if (cmd === 'toggle') video.paused ? video.play().catch(() => {}) : video.pause();
+    if (cmd === 'toggle') {
+      if (ext?.gated || ext?.aligning) { ext.gated = ext.aligning = false; video.pause(); } // ждали звук: остаёмся на паузе
+      else video.paused ? video.play().catch(() => {}) : video.pause();
+    }
     else if (cmd === 'seek') video.currentTime = Math.max(0, video.currentTime + arg);
     else if (cmd === 'seekTo') video.currentTime = arg;
     else if (cmd === 'volume') { video.volume = arg; if (arg > 0) video.muted = false; settings.volume = arg; save(); }
