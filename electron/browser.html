@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>VHS — браузер</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #111; overflow: hidden;
+      font-family: ui-monospace, "DejaVu Sans Mono", monospace; color: #ddd; font-size: 13px; }
+    body { display: flex; flex-direction: column; }
+    #bar { display: flex; gap: 6px; padding: 8px; background: #17171d; border-bottom: 1px solid #2a2a33; }
+    button, input { font: inherit; color: #eee; background: #22222b; border: 1px solid #383844;
+      border-radius: 6px; padding: 6px 10px; }
+    button { cursor: pointer; }
+    button:hover { background: #2d2d38; }
+    #url { flex: 1; min-width: 0; }
+    #watch { background: #2b1630; border-color: #6a2d6e; color: #ffd6f2; font-weight: 700; }
+    #watch:hover { background: #3a1d40; }
+    #hint { padding: 5px 10px; font-size: 12px; color: #888; background: #141419; }
+    webview { flex: 1; width: 100%; }
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <button id="back" title="Назад">←</button>
+    <button id="fwd" title="Вперёд">→</button>
+    <button id="reload" title="Обновить">⟳</button>
+    <input id="url" type="text" spellcheck="false" />
+    <button id="watch">📼 Смотреть в VHS</button>
+  </div>
+  <div id="hint">Включи фильм и разверни плеер на весь экран: он заполнит только это окно. Потом нажми «Смотреть в VHS».</div>
+  <webview id="view" partition="persist:browser" allowpopups></webview>
+
+  <script>
+    const view = document.getElementById('view');
+    const url = document.getElementById('url');
+
+    function go(u) {
+      u = u.trim();
+      if (!u) return;
+      if (!/^[a-z]+:\/\//i.test(u)) {
+        u = /\.\w{2,}(\/|$)/.test(u) && !/\s/.test(u)
+          ? 'https://' + u
+          : 'https://duckduckgo.com/?q=' + encodeURIComponent(u);
+      }
+      view.src = u;
+      url.value = u;
+    }
+
+    go(new URLSearchParams(location.search).get('url') || 'https://www.youtube.com');
+    window.vhsBrowser.onNavigate(go);
+
+    url.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(url.value); });
+    document.getElementById('back').onclick = () => view.canGoBack() && view.goBack();
+    document.getElementById('fwd').onclick = () => view.canGoForward() && view.goForward();
+    document.getElementById('reload').onclick = () => view.reload();
+    document.getElementById('watch').onclick = () => window.vhsBrowser.watch();
+
+    const sync = (e) => { if (document.activeElement !== url) url.value = e.url; };
+    view.addEventListener('did-navigate', sync);
+    view.addEventListener('did-navigate-in-page', (e) => e.isMainFrame && sync(e));
+  </script>
+</body>
+</html>

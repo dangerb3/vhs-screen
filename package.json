@@ -1,0 +1,16 @@
+{
+  "name": "vhs-screen",
+  "productName": "VHS-экран",
+  "version": "1.0.0",
+  "description": "Любое видео как старая VHS-кассета",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "setup": "npm install && node node_modules/electron/install.js",
+    "start": "electron .",
+    "install-desktop": "bash install-desktop.sh"
+  },
+  "devDependencies": {
+    "electron": "^45.8.3"
+  }
+}

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="icon" href="icon.png" />
+  <link rel="apple-touch-icon" href="icon.png" />
+  <title>VHS-экран</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="stage">
+    <div id="screen-wrap">
+      <canvas id="screen"></canvas>
+      <div id="osd">
+        <div id="osd-status"></div>
+        <div id="osd-counter"></div>
+        <div id="osd-clock"></div>
+        <div id="osd-date"></div>
+      </div>
+      <div id="cropper" hidden><div id="crop-rect"></div><div id="crop-hint">Выдели мышкой область с фильмом · Esc — отмена</div></div>
+    </div>
+  </div>
+
+  <div id="controls" hidden>
+    <button id="c-back" title="−10 с (←)">«</button>
+    <button id="c-play" class="play" title="Пауза (Пробел)">▶</button>
+    <button id="c-fwd" title="+10 с (→)">»</button>
+    <span id="c-time">0:00:00</span>
+    <input id="c-seek" type="range" min="0" max="1000" value="0" />
+    <span id="c-dur">0:00:00</span>
+    <button id="c-mute" title="Звук (M)">🔊</button>
+    <input id="c-vol" type="range" min="0" max="1" step="0.01" value="1" title="Громкость (− / +)" />
+    <button id="c-fs" title="Полный экран (F)">⛶</button>
+  </div>
+
+  <button id="panel-toggle" title="Панель (H)">☰</button>
+
+  <aside id="panel">
+    <header>
+      <div class="head-row">
+        <div class="logo">VHS<span>·</span>ЭКРАН</div>
+        <button id="btn-fs" class="icon-btn" title="Полный экран (F)">⛶</button>
+        <button id="btn-hide" class="icon-btn" title="Скрыть панель (H)">✕</button>
+      </div>
+      <div class="stripes"><i></i><i></i><i></i><i></i><i></i></div>
+    </header>
+
+    <section>
+      <h3>Источник</h3>
+      <button id="btn-capture" class="big">📺 Захватить вкладку с фильмом</button>
+      <p id="no-capture" class="muted" hidden>На этом устройстве браузер не умеет захватывать экран. Открой видеофайл или прямую ссылку.</p>
+      <div class="row">
+        <label class="btn" for="file-input">📼 Открыть файл</label>
+        <input id="file-input" type="file" accept="video/*" hidden />
+        <button id="btn-stop">⏏ Извлечь</button>
+      </div>
+      <div class="row">
+        <input id="url-input" type="url" placeholder="Прямая ссылка на .mp4 / .webm" />
+        <button id="btn-url">▶</button>
+      </div>
+    </section>
+
+    <section class="electron-only">
+      <h3>Встроенный браузер</h3>
+      <div class="row">
+        <input id="browser-url" type="url" placeholder="youtube.com или поиск" />
+        <button id="btn-browser">🌐</button>
+      </div>
+      <div class="row">
+        <button id="btn-browser-focus">Перейти в браузер</button>
+        <button id="btn-browser-capture">📼 Захватить</button>
+      </div>
+    </section>
+
+    <section>
+      <h3>Кадр</h3>
+      <div class="row">
+        <button id="btn-crop">✂ Кадрировать</button>
+        <button id="btn-crop-reset">Сброс</button>
+      </div>
+      <div class="row">
+        <select id="aspect">
+          <option value="4:3">4:3 — как в телевизоре</option>
+          <option value="source">как у источника</option>
+          <option value="fill">растянуть на весь экран</option>
+        </select>
+      </div>
+    </section>
+
+    <section>
+      <h3>Кассета</h3>
+      <div class="row presets" id="presets"></div>
+      <div id="sliders"></div>
+      <label class="check"><input type="checkbox" id="chk-osd" checked /> Экранное меню видика</label>
+      <label class="check"><input type="checkbox" id="chk-hiss" /> Шипение плёнки</label>
+    </section>
+
+    <section class="help">
+      <p class="touch-only">Тап по экрану показывает и прячет кнопки. Кадрирование: проведи пальцем по нужной области.</p>
+      <h3>Клавиши</h3>
+      <p><b>F</b> полный экран · <b>H</b> скрыть панель<br />
+      <b>Пробел</b> пауза · <b>← →</b> перемотка<br />
+      <b>M</b> звук · <b>− +</b> громкость<br />
+      <b>↑ ↓</b> трекинг · <b>C</b> кадрировать<span class="electron-only"><br /><b>B</b> браузер · <b>Ctrl+Q</b> выход</span></p>
+      <p class="muted">Совет: при захвате вкладки разверни плеер там на весь экран — Chrome растянет его только внутри захвата, а твой экран останется свободен.
+      Netflix и другие сайты с DRM при захвате отдают чёрный кадр, тут ничего не поделать.</p>
+    </section>
+  </aside>
+
+  <div id="picker" hidden>
+    <div class="picker-box">
+      <h3>Что показывать на кассете?</h3>
+      <div id="picker-grid"></div>
+      <button id="picker-cancel">Отмена</button>
+    </div>
+  </div>
+
+  <button id="btn-quit" class="electron-only" title="Выход (Ctrl+Q)">✕</button>
+
+  <div id="toast"></div>
+
+  <script src="main.js"></script>
+</body>
+</html>

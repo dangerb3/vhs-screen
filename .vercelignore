@@ -1,0 +1,8 @@
+node_modules
+electron
+package.json
+package-lock.json
+install-desktop.sh
+start.sh
+icon.svg
+README.md
