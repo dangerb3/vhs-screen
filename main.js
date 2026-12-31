@@ -485,9 +485,14 @@ function render(now) {
 /* ---------------- OSD ---------------- */
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-let osdText = '', osdUntil = 0;
+let osdText = '', osdUntil = 0, infoUntil = 0;
 
-function osdFlash(text, ms = 3000) { osdText = text; osdUntil = performance.now() + ms; }
+function osdFlash(text, ms = 3000) {
+  osdText = text;
+  osdUntil = performance.now() + ms;
+  // play и перемотка ненадолго показывают и счётчик с часами, как видик
+  if (/^(PLAY|FF|REW|STOP)/.test(text)) infoUntil = osdUntil;
+}
 
 function fmtTime(sec) {
   sec = Math.max(0, Math.floor(sec));
@@ -501,8 +506,18 @@ function updateOsd(now) {
   else if (!source) status = 'CH 03';
   else { const st = mediaState(); if (st && st.paused && !st.ended) status = 'PAUSE ❚❚'; }
   // мигание паузы
-  if (status.startsWith('PAUSE') && Math.floor(now / 600) % 2) status = '';
+  const pausedNow = status.startsWith('PAUSE');
+  if (pausedNow && Math.floor(now / 600) % 2) status = '';
   $('#osd-status').textContent = status;
+
+  // во время просмотра экран чистый: счётчик и часы только без сигнала, на паузе и сразу после play
+  const showInfo = !source || pausedNow || now < infoUntil;
+  if (!showInfo) {
+    $('#osd-counter').textContent = '';
+    $('#osd-clock').textContent = '';
+    $('#osd-date').textContent = '';
+    return;
+  }
 
   let counter = '';
   const ms = source && mediaState();
