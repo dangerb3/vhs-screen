@@ -245,7 +245,9 @@ function castJoin(code) {
   });
   peer.on('call', (call) => {
     call.answer();
-    call.on('stream', (s) => useStream(s, 'remote', false));
+    // PeerJS шлёт 'stream' на каждую дорожку (видео и звук): тот же поток второй раз не перезапускаем,
+    // иначе stopSource остановит его собственные дорожки и экран станет чёрным
+    call.on('stream', (s) => { if (s !== stream) useStream(s, 'remote', false); });
   });
   peer.on('error', (e) => {
     if (e.type === 'peer-unavailable') toast('Трансляция ' + code + ' не найдена. Проверь код');
