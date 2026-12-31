@@ -552,12 +552,10 @@ video.addEventListener('seeked', () => {
   ext.audio.play().catch(() => {});
 });
 
-// дорожка для трансляции: картинка из видео, звук из внешнего <audio>
+// звук для трансляции из внешнего <audio>
 window.extOutStream = function () {
   if (!ext) return null;
-  const vs = video.captureStream();
-  const as = ext.audio.captureStream();
-  return new MediaStream([...vs.getVideoTracks(), ...as.getAudioTracks()]);
+  return ext.audio.captureStream();
 };
 
 function openUrl(url) {

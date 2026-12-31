@@ -33,14 +33,44 @@ function castCode() {
 
 /* ---------------- отправитель ---------------- */
 
+// Картинку файла зрителям отдаём через холст: video.captureStream() у H.264 в Electron
+// даёт живую дорожку без единого кадра, а копия на холсте работает с любым форматом
+let relay = null;
+
+function relayDraw() {
+  const w0 = video.videoWidth, h0 = video.videoHeight;
+  if (!relay || !w0) return;
+  const k = Math.min(1, 1280 / w0);
+  const w = Math.round(w0 * k / 2) * 2, h = Math.round(h0 * k / 2) * 2;
+  if (relay.canvas.width !== w || relay.canvas.height !== h) { relay.canvas.width = w; relay.canvas.height = h; }
+  relay.ctx.drawImage(video, 0, 0, w, h);
+}
+
+function relayTrack() {
+  if (!relay) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640; canvas.height = 360;
+    relay = { canvas, ctx: canvas.getContext('2d', { alpha: false }) };
+    relay.ctx.fillRect(0, 0, 640, 360);
+    relay.track = canvas.captureStream(30).getVideoTracks()[0];
+    // каждый новый кадр видео, а на паузе раз в полсекунды, чтобы новый зритель увидел стоп-кадр
+    if (video.requestVideoFrameCallback) {
+      const onFrame = () => { relayDraw(); video.requestVideoFrameCallback(onFrame); };
+      video.requestVideoFrameCallback(onFrame);
+      setInterval(() => { if (video.paused) relayDraw(); }, 500);
+    } else setInterval(relayDraw, 1000 / 30);
+  }
+  return relay.track;
+}
+
 // поток, который отдаём зрителям
 function castOutStream() {
   if (source === 'capture' && stream) return stream;
   if (isLocal()) {
-    const ext = window.extOutStream?.();
-    if (ext) return ext;
+    const ext = window.extOutStream?.(); // звук AC3/DTS через ffmpeg
     const cap = video.captureStream || video.mozCaptureStream;
-    if (cap) return cap.call(video);
+    const audio = ext ? ext.getAudioTracks() : cap ? cap.call(video).getAudioTracks() : [];
+    return new MediaStream([relayTrack(), ...audio]);
   }
   return null;
 }
