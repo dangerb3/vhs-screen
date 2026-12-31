@@ -31,6 +31,8 @@ uniform vec4  uCrop;
 uniform float uHas;
 uniform float uFx;
 uniform float uNoise, uTrack, uChroma, uBlur, uJitter, uScan, uCurve, uWear, uGlitch;
+uniform sampler2D uOsd;
+uniform float uOsdOn;
 
 float h12(vec2 p){
   vec3 p3 = fract(vec3(p.xyx) * .1031);
@@ -83,6 +85,7 @@ void main(){
   float jit = (h12(vec2(line, frame)) - .5) * .0016 * uJitter;
   jit += (vnoise(uv.y * 9. + t * 1.3) - .5) * .005 * uJitter;
   jit += (vnoise(t * 2.1) - .5) * .003 * uJitter;
+  float tvJit = jit; // дрожание самого телевизора, без сбоев плёнки
 
   // полоса сбитого трекинга, ползёт по кадру
   float bandPos = 1. - fract(t * .09 + vnoise(t * .2) * .3);
@@ -160,6 +163,30 @@ void main(){
     col = vec3(n * .85) * (.85 + .15 * sin(uv.y * 4. - t * 6.));
   }
 
+  // экранное меню видика: идёт через телевизор вместе с картинкой
+  if (uOsdOn > .5) {
+    vec2 ouv = vec2(uv.x + tvJit * .6, uv.y);
+    float px = 1. / uRes.x;
+    float sh = 1.6 * px + .0012 * uChroma;            // цветная кайма
+    float r = 0., g = 0., b = 0., glow = 0.;
+    for (int i = -2; i <= 2; i++) {
+      float fi = float(i);
+      float w = exp(-fi * fi / 2.);
+      r += texture2D(uOsd, ouv + vec2(fi * 1.2 * px - sh, 0.)).a * w;
+      g += texture2D(uOsd, ouv + vec2(fi * 1.2 * px, 0.)).a * w;
+      b += texture2D(uOsd, ouv + vec2(fi * 1.2 * px + sh, 0.)).a * w;
+      glow += texture2D(uOsd, ouv + vec2(fi * 5. * px, 0.)).a * w;
+    }
+    // тёмная тень, чтобы меню читалось на светлом
+    float shadow = texture2D(uOsd, ouv + vec2(-2.5 * px, 2.5 / uRes.y)).a;
+    col *= 1. - shadow * .45;
+    vec3 o = vec3(r, g, b) / 2.5;                    // сумма весов ≈ 2.5
+    glow /= 2.5;
+    float flick = .9 + .1 * h12(vec2(line, frame));  // строки текста чуть мерцают
+    col = mix(col, vec3(.95, .96, .93), clamp(o * .92 * flick, 0., 1.));
+    col += glow * .12;
+  }
+
   // строки развёртки
   float L = min(288., uRes.y / 3.);
   float s = .5 + .5 * cos(uv.y * L * 6.28318);
@@ -198,7 +225,7 @@ gl.enableVertexAttribArray(aPos);
 gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
 const U = {};
-for (const n of ['uTex', 'uRes', 'uTime', 'uCrop', 'uHas', 'uFx', 'uNoise', 'uTrack', 'uChroma',
+for (const n of ['uTex', 'uOsd', 'uOsdOn', 'uRes', 'uTime', 'uCrop', 'uHas', 'uFx', 'uNoise', 'uTrack', 'uChroma',
   'uBlur', 'uJitter', 'uScan', 'uCurve', 'uWear', 'uGlitch']) U[n] = gl.getUniformLocation(prog, n);
 
 const tex = gl.createTexture();
@@ -209,6 +236,47 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 gl.uniform1i(U.uTex, 0);
+
+// текстура экранного меню (блок 1)
+const osdCanvas = document.createElement('canvas');
+const osdCtx = osdCanvas.getContext('2d');
+const osdTex = gl.createTexture();
+gl.activeTexture(gl.TEXTURE1);
+gl.bindTexture(gl.TEXTURE_2D, osdTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+gl.activeTexture(gl.TEXTURE0);
+gl.uniform1i(U.uOsd, 1);
+let osdKey = '';
+
+// Рисует тексты меню на холст и отдаёт в шейдер, только когда что-то поменялось
+function drawOsdTexture() {
+  const H = 540;
+  const W = Math.round(H * canvas.width / canvas.height);
+  const texts = ['#osd-status', '#osd-counter', '#osd-clock', '#osd-date'].map((q) => $(q).textContent);
+  const key = W + '|' + texts.join('|');
+  if (key === osdKey) return;
+  osdKey = key;
+  if (osdCanvas.width !== W || osdCanvas.height !== H) { osdCanvas.width = W; osdCanvas.height = H; }
+  const c = osdCtx;
+  c.clearRect(0, 0, W, H);
+  c.fillStyle = '#fff';
+  c.font = `700 ${Math.round(H * 0.058)}px ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace`;
+  if ('letterSpacing' in c) c.letterSpacing = Math.round(H * 0.005) + 'px';
+  const [status, counter, clock, date] = texts;
+  c.textBaseline = 'top';
+  c.textAlign = 'left';  c.fillText(status, W * 0.09, H * 0.09);
+  c.textAlign = 'right'; c.fillText(counter, W * 0.91, H * 0.09);
+  c.textBaseline = 'bottom';
+  c.textAlign = 'left';  c.fillText(clock, W * 0.09, H * 0.85);
+  c.fillText(date, W * 0.09, H * 0.91);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, osdCanvas);
+  gl.activeTexture(gl.TEXTURE0);
+}
 
 /* ---------------- настройки ---------------- */
 
@@ -408,6 +476,8 @@ function render(now) {
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
   updateOsd(now);
+  drawOsdTexture();
+  gl.uniform1f(U.uOsdOn, settings.osd ? 1 : 0);
   updateControls(st);
   requestAnimationFrame(render);
 }

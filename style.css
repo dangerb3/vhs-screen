@@ -18,6 +18,8 @@ body.idle { cursor: none; }
 #osd-clock { bottom: 15%; left: 9%; }
 #osd-date { bottom: 9%; left: 9%; }
 body.no-osd #osd { display: none; }
+/* меню рисуется в шейдере, DOM остаётся только как источник текста */
+#osd { visibility: hidden; }
 
 /* ---------- кадрирование ---------- */
 #cropper { position: absolute; inset: 0; cursor: crosshair; touch-action: none; background: rgba(0,0,0,.15); }
