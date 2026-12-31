@@ -64,6 +64,15 @@
       </div>
     </section>
 
+    <section>
+      <h3>Трансляция</h3>
+      <button id="btn-cast">📡 Показать на планшете</button>
+      <div class="row" style="margin-top:8px">
+        <input id="cast-code-input" type="text" placeholder="Код с компьютера" autocomplete="off" autocapitalize="characters" />
+        <button id="btn-cast-join">Смотреть</button>
+      </div>
+    </section>
+
     <section class="electron-only">
       <h3>Встроенный браузер</h3>
       <div class="row">
@@ -119,10 +128,41 @@
     </div>
   </div>
 
+  <div id="cast-modal" class="modal" hidden>
+    <div class="modal-box cast-box">
+      <h3>Трансляция на планшет</h3>
+      <p class="muted">Отсканируй QR-код камерой планшета или введи код на нём в разделе «Трансляция».</p>
+      <div id="cast-qr"></div>
+      <div id="cast-code">……</div>
+      <a id="cast-link" target="_blank" rel="noopener"></a>
+      <div id="cast-status"></div>
+      <div id="cast-base-row" class="row">
+        <input id="cast-base" type="url" placeholder="Адрес сайта, например vhs-screen.vercel.app" />
+      </div>
+      <label class="check"><input type="checkbox" id="cast-mute-local" /> Звук только на планшете</label>
+      <div class="row">
+        <button id="cast-close">Свернуть</button>
+        <button id="cast-stop">Остановить</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="cast-join" class="modal" hidden>
+    <div class="modal-box join-box">
+      <div class="join-icon">📡</div>
+      <h3>Трансляция <span id="cast-join-code"></span></h3>
+      <button id="cast-join-btn" class="big">▶ Смотреть</button>
+      <button id="cast-join-cancel">Отмена</button>
+    </div>
+  </div>
+
   <button id="btn-quit" class="electron-only" title="Выход (Ctrl+Q)">✕</button>
 
   <div id="toast"></div>
 
+  <script src="vendor/peerjs.min.js"></script>
+  <script src="vendor/qrcode.js"></script>
   <script src="main.js"></script>
+  <script src="cast.js"></script>
 </body>
 </html>

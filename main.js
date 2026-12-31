@@ -259,26 +259,37 @@ function stopSource(silent) {
   video.srcObject = null;
   video.load();
   if (source && !silent) osdFlash('STOP ■');
+  const was = source;
   source = null;
+  if (was && was !== 'remote') window.castOnSourceChange?.();
   updateIdleState();
 }
 
 async function startVideo(kind) {
   source = kind;
   glitch = 1.2;
-  try { await video.play(); } catch (e) { /* autoplay блок — пользователь нажмёт пробел */ }
+  try { await video.play(); } catch (e) {
+    // браузер не дал играть со звуком без тапа: играем без звука
+    if (!video.muted) {
+      video.muted = true;
+      try { await video.play(); toast('Звук выключен браузером, нажми 🔇 чтобы включить'); } catch {}
+    }
+  }
   osdFlash('PLAY ▶');
   updateIdleState();
+  if (kind !== 'remote') window.castOnSourceChange?.();
 }
 
-function useStream(s) {
+// muted: звук захвата играет в исходном окне; для трансляции на планшете звук нужен
+function useStream(s, kind = 'capture', muted = true) {
   stopSource(true);
   stream = s;
-  s.getVideoTracks()[0].addEventListener('ended', () => { if (stream === s) stopSource(); });
+  s.getVideoTracks()[0]?.addEventListener('ended', () => { if (stream === s) stopSource(); });
   video.srcObject = s;
-  video.muted = true;  // звук играет в исходном окне
+  video.muted = muted;
+  if (!muted) video.volume = settings.volume ?? 1;
   captureStart = performance.now();
-  return startVideo('capture');
+  return startVideo(kind);
 }
 
 async function captureTab() {
@@ -286,7 +297,7 @@ async function captureTab() {
   try {
     const s = await navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: { ideal: 30 }, width: { ideal: 1920 }, displaySurface: 'browser' },
-      audio: false,
+      audio: true, // звук вкладки пригодится для трансляции на планшет
       selfBrowserSurface: 'exclude',
       surfaceSwitching: 'include',
     });
@@ -418,7 +429,9 @@ function updateOsd(now) {
   $('#osd-status').textContent = status;
 
   let counter = '';
-  if (source === 'capture') counter = fmtTime((now - captureStart) / 1000);
+  const ms = source && mediaState();
+  if (ms && ms.duration) counter = fmtTime(ms.time);
+  else if (source === 'capture' || source === 'remote') counter = fmtTime((now - captureStart) / 1000);
   else if (source) counter = fmtTime(video.currentTime);
   $('#osd-counter').textContent = counter ? 'SP  ' + counter : '';
 
@@ -656,6 +669,7 @@ addEventListener('keydown', updateIdleState);
 let remoteState = null;
 const isLocal = () => source === 'file' || source === 'url';
 const isRemote = () => !!window.vhs && source === 'capture' && capturingBrowser;
+const isViewer = () => source === 'remote'; // смотрим трансляцию с компьютера
 
 function mediaState() {
   if (isLocal()) {
@@ -663,6 +677,13 @@ function mediaState() {
       duration: isFinite(video.duration) ? video.duration : 0, volume: video.volume, muted: video.muted };
   }
   if (isRemote()) return remoteState;
+  if (isViewer()) {
+    // звук свой, а проигрывание (если им можно управлять) на компьютере
+    const host = window.castRemoteState?.();
+    return { paused: host ? host.paused : false, ended: false,
+      time: host ? host.time : (performance.now() - captureStart) / 1000, duration: host ? host.duration : 0,
+      volume: video.volume, muted: video.muted, noTransport: !host };
+  }
   return null;
 }
 
@@ -675,6 +696,10 @@ async function media(cmd, arg) {
     else if (cmd === 'mute') video.muted = !video.muted;
   } else if (isRemote()) {
     remoteState = await window.vhs.mediaCommand(cmd, arg);
+  } else if (isViewer()) {
+    if (cmd === 'volume') { video.volume = arg; if (arg > 0) video.muted = false; settings.volume = arg; save(); }
+    else if (cmd === 'mute') video.muted = !video.muted;
+    else window.castSendCommand?.(cmd, arg);
   }
 }
 
@@ -732,6 +757,7 @@ function updateControls(st) {
   const playIcon = st.paused ? '▶' : '❚❚';
   if (ctl.play.textContent !== playIcon) ctl.play.textContent = playIcon;
   ctl.bar.classList.toggle('no-seek', !st.duration);
+  ctl.bar.classList.toggle('no-transport', !!st.noTransport);
   ctl.time.textContent = fmtTime(st.time);
   ctl.dur.textContent = fmtTime(st.duration);
   if (!seeking && st.duration) ctl.seek.value = Math.round((st.time / st.duration) * 1000);
