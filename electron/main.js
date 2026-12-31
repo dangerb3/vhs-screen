@@ -82,6 +82,11 @@ ipcMain.on('source-picked', (_e, id) => {
 });
 
 function setupDisplayMedia() {
+  // Electron по умолчанию отвечает «разрешено» на любую проверку, и Chromium считает, что у страницы
+  // есть камера и микрофон. С таким доступом WebRTC отдаёт голые адреса 192.168.x.x вместо имени .local,
+  // а планшетный браузер к ним не соединяется: трансляция висит на checking. Сам захват это не трогает:
+  // он идёт через запросы (setDisplayMediaRequestHandler), а не через проверки.
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission !== 'media');
   session.defaultSession.setDisplayMediaRequestHandler(async (_req, callback) => {
     try {
       // На Wayland это само открывает системный диалог и возвращает один выбранный источник
